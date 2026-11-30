@@ -229,6 +229,14 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{font-si
 </style></head><body><div class="wrap">
 <header style="display:grid;gap:8px"><div class="eyebrow">Shor's algorithm · real quantum hardware</div><h1>Shor Lab Hardware</h1>
 <p class="lede">Type a number. It is sent with your API key to a simulator or a real IBM quantum chip, the period is measured, and the factors come back here.</p></header>
+<section class="panel" aria-labelledby="lesson-title">
+ <h2 id="lesson-title">Guided lab: Factor 15</h2>
+ <p>Use base 2 to find the repeating pattern in 2<sup>x</sup> mod 15. Run 1,024 shots on the local simulator. No account or API key is needed.</p>
+ <div><button class="btn" id="lessonGo" type="button">Run Factor 15 lesson</button></div>
+ <details><summary>What to look for</summary>
+  <p>Look for peaks near 0, 64, 128, and 192 out of 256 possible measurement outcomes. Their spacing corresponds to a period of 4. In the log, look for the recovered period, then use gcd(2² − 1, 15) and gcd(2² + 1, 15) to recover 3 and 5.</p>
+ </details>
+</section>
 <div class="grid">
 <form class="panel" id="f" autocomplete="off">
  <div class="field"><label for="N">Number to factor</label><input id="N" value="15" inputmode="numeric">
@@ -259,7 +267,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{font-si
  <div class="res" id="res"><span class="e">Pick a number and press the button.</span></div>
  <div class="facts" id="facts"></div>
  <div id="chart" hidden style="display:grid;gap:8px"><h3>Measured outcomes</h3><div class="bars" id="bars"></div>
-  <div class="legend"><span><i style="background:var(--ok)"></i>correct peak (k·2^t/r)</span><span><i style="background:var(--peak)"></i>other outcome (noise)</span></div></div>
+  <div class="legend"><span><i style="background:var(--ok)"></i>correct peak (k·2^t/r)</span><span><i style="background:var(--peak)"></i>outside expected peaks</span></div></div>
  <h3>Log</h3><pre id="log"></pre>
 </div></div>
 <section class="panel" id="batch">
@@ -295,8 +303,10 @@ function bars(top,N,a,t){if(!top||!top.length){$('chart').hidden=true;return}
  const max=top[0][2],box=$('bars');box.textContent='';
  top.forEach(([bits,y,c])=>{const row=document.createElement('div');row.className='bar'+(peaks.has(y)?' ok':'');const l=document.createElement('span');l.textContent=bits.slice(-10)+' ('+y+')';
   const tr=document.createElement('span');tr.className='t';const i=document.createElement('i');i.style.width=(100*c/max)+'%';tr.append(i);const v=document.createElement('span');v.className='v';v.textContent=c;row.append(l,tr,v);box.append(row)});$('chart').hidden=false}
-function busy(b){$('go').disabled=b}
-async function pollLocal(id,onDone){const r=await fetch('/api/job/'+id);const s=await r.json();if(!r.ok){busy(false);say(s.error,'x');return}
+function busy(b){$('go').disabled=b;$('lessonGo').disabled=b}
+async function pollLocal(id,onDone){let r,s;
+ try{r=await fetch('/api/job/'+id);s=await r.json()}catch{busy(false);say('Could not retrieve the run result. Try again.','x');return}
+ if(!r.ok){busy(false);say(s.error,'x');return}
  $('log').textContent=s.log||'';$('log').scrollTop=1e9;
  if(s.status==='running'){$('status').textContent='Working… '+s.elapsed+' s';return setTimeout(()=>pollLocal(id,onDone),1500)}onDone(s)}
 let checkTimer=null;
@@ -311,18 +321,24 @@ async function checkIBM(job){clearTimeout(checkTimer);if(!key()&&!cfg.ibm_key){b
   bars(j.top,job.N,job.a,job.t);return}
  if(st==='ERROR'||st==='CANCELLED'){busy(false);store.set(null);say('IBM reported '+st+(j.error?': '+j.error:''),'x');return}
  checkTimer=setTimeout(()=>checkIBM(job),window.__fast?500:20000)}
-$('f').onsubmit=async ev=>{ev.preventDefault();
- if($('go').dataset.check){const s=store.get();if(s){busy(true);return checkIBM(s)}}
- const d=$('device').value;const body={N:$('N').value.trim(),a:$('a').value.trim(),shots:$('shots').value,device:d,confirm:$('confirm').checked,ibm_token:key(),bq_token:$('bq_token').value.trim()};
+$('lessonGo').onclick=()=>run(true);
+$('f').onsubmit=ev=>{ev.preventDefault();return run(false)};
+async function run(lesson){
+ if($('go').disabled)return;
+ if(!lesson&&$('go').dataset.check){const s=store.get();if(s){busy(true);return checkIBM(s)}}
+ const d=lesson?'local':$('device').value;
+ const body=lesson?{N:15,a:2,shots:1024,device:d}:{N:$('N').value.trim(),a:$('a').value.trim(),shots:$('shots').value,device:d,confirm:$('confirm').checked,ibm_token:key(),bq_token:$('bq_token').value.trim()};
  if(d==='ibm'&&!body.ibm_token&&!cfg.ibm_key){$('status').textContent='Paste your IBM API key first.';return}
  busy(true);$('log').textContent='';$('facts').textContent='';$('chart').hidden=true;$('steps').textContent='';$('status').textContent='';say('Working on '+body.N+'…');
- const {ok,j}=await post('/api/run',body);if(!ok){busy(false);say(j.error,'x');return}
+ let response;
+ try{response=await post('/api/run',body)}catch{busy(false);say('Could not reach the simulator or hardware service. Try again.','x');return}
+ const {ok,j}=response;if(!ok){busy(false);say(j.error,'x');return}
  if(d==='ibm'){steps(0);$('status').textContent='Compiling the circuit for the IBM chip…';
   pollLocal(j.id,s=>{if(s.status!=='done'){busy(false);say('Could not submit: '+s.error,'x');return}const job=s.ibm;store.set(job);say('Sent to IBM. Waiting for the chip…');
    facts([[job.backend,'IBM chip'],[job.qubits,'Qubits'],[job.two_qubit_gates,'Two-qubit gates'],[job.job_id,'IBM job id']]);checkIBM(job)});return}
  pollLocal(j.id,s=>{busy(false);$('status').textContent='Finished in '+s.elapsed+' s';if(s.status==='done'){showFactors(body.N,s.factors);
   if(s.counts){const top=Object.entries(s.counts).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([b,c])=>[b,parseInt(b,2),c]);const m=s.log.match(/a = (\d+)/g);const a=m?+m[m.length-1].split('= ')[1]:0;if(a)bars(top,+body.N,a,top[0][0].length)}}
-  else say('Failed: '+s.error,'x')})};
+  else say('Failed: '+s.error,'x')})}
 $('lkGo').onclick=async()=>{if(!key()&&!cfg.ibm_key){$('status').textContent='Paste your IBM API key first.';return}
  $('status').textContent='Looking up the job…';const {ok,j}=await post('/api/ibm-lookup',{job_id:$('lkId').value.trim(),N:$('lkN').value.trim(),ibm_token:key()});
  if(!ok){$('status').textContent='Could not find the job: '+j.error;return}
