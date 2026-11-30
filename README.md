@@ -4,7 +4,7 @@ Explore Shor's factoring algorithm in a browser. Use the built-in simulator for 
 
 ## Try the guided Factor 15 lab
 
-Open the [hosted lab](https://pp-u4oz.onrender.com/) or run it locally. On a version that includes the guided lesson, select **Run Factor 15 lesson**. The lesson runs 1,024 local simulator shots with base 2 and needs no account or API key. The same run is available from the main form by setting the number to 15, the device to **Simulator on this server**, the base to 2, and shots to 1,024.
+Open the [hosted lab](https://pp-u4oz.onrender.com/) or run it locally. On a version that includes the guided lesson, select **Run Factor 15**. The lesson runs 1,024 local simulator shots with base 2 and needs no account or API key. The same run is available from the main form by setting the number to 15, the device to **Simulator on this server**, the base to 2, and shots to 1,024.
 
 ### 15-minute worksheet
 
@@ -31,7 +31,18 @@ Open [localhost:8000](http://localhost:8000).
 
 ## Deploy on Render
 
-Create a Web Service from this repository and select Docker as the runtime. Set `SHOR_PUBLIC=1` for public hosting so the server ignores its own provider keys. Cloud backends use visitor-provided keys.
+Create a Web Service from this repository and select Docker as the runtime. Set `SHOR_PUBLIC=1` for public hosting. Visitors can supply their own IBM or BlueQubit credentials for live runs.
+
+Set these optional variables in **Render → Environment** for managed IBM access. Keep their values in Render.
+
+| Variable | Purpose |
+| --- | --- |
+| `IBM_QUANTUM_TOKEN` | IBM Cloud API key used by the server. |
+| `IBM_QUANTUM_INSTANCE` | IBM Quantum instance CRN. Set it to the instance containing the job. |
+| `SHOR_IBM_SHOWCASE_JOB` | ID of one completed IBM Executor job with measurement register `c`. Its backend name and top measurement counts become public. |
+| `SHOR_IBM_OPERATOR_PASSWORD` | Long random password for the site operator. Set this to enable new hardware runs billed to the configured IBM account. |
+
+Deploy after saving the variables. Visitors can view the configured job under **IBM hardware results**. To run a new job using the Render key, open **IBM operator access**, enter the separate site password, choose IBM hardware, and confirm the run. The site sends the operator password over HTTPS to the backend. The IBM key remains on the server.
 
 ## Share feedback
 

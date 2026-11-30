@@ -214,11 +214,15 @@ def order_from_counts(counts: dict[str, int], a: int, N: int, t: int):
     return None, None, None
 
 
-def _ibm_service():
+def _ibm_service(token=None, instance=None):
     from qiskit_ibm_runtime import QiskitRuntimeService
 
     try:
-        return QiskitRuntimeService(channel="ibm_quantum_platform", token=_key("ibm", "IBM_QUANTUM_TOKEN"))
+        return QiskitRuntimeService(
+            channel="ibm_quantum_platform",
+            token=token or _key("ibm", "IBM_QUANTUM_TOKEN"),
+            instance=instance or getattr(KEYS, "ibm_instance", None),
+        )
     except Exception as e:
         msg = str(e)
         if "No matching instances" in msg:
@@ -228,6 +232,32 @@ def _ibm_service():
             raise RuntimeError("IBM did not accept this API key. Create a new key on quantum.cloud.ibm.com "
                                "and paste it again.") from None
         raise
+
+
+def ibm_showcase(job_id, token, instance):
+    """Summarize the measurement register of a completed Executor job."""
+    job = _ibm_service(token, instance).job(job_id)
+    if str(job.status()) not in ("DONE", "COMPLETED"):
+        raise ValueError("The showcase job is not complete.")
+    items = []
+    for item in job.result():
+        samples = np.asarray(item["c"])
+        if samples.ndim < 2 or not 1 <= samples.shape[-1] <= 32 or not samples.size:
+            raise ValueError("Expected shot-by-shot measurements for register c.")
+        bits = samples.reshape(-1, samples.shape[-1])
+        if not np.isin(bits, (0, 1)).all():
+            raise ValueError("Expected binary measurements.")
+        weights = np.uint64(1) << np.arange(bits.shape[-1], dtype=np.uint64)
+        values, counts = np.unique(bits.astype(np.uint64) @ weights, return_counts=True)
+        top = sorted(zip(values, counts), key=lambda pair: (-int(pair[1]), int(pair[0])))[:12]
+        items.append({
+            "samples": int(bits.shape[0]),
+            "top": [[format(int(value), f"0{bits.shape[-1]}b"), int(value), int(count)]
+                    for value, count in top],
+        })
+    if not items:
+        raise ValueError("The showcase job has no measurement items.")
+    return {"backend": job.backend().name, "items": items}
 
 
 def ibm_usage() -> dict:
