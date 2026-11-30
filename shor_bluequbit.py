@@ -257,7 +257,7 @@ def ibm_showcase(job_id, token, instance):
         })
     if not items:
         raise ValueError("The showcase job has no measurement items.")
-    return {"backend": job.backend().name, "items": items}
+    return {"backend": job.backend().name, "items": items, **_ibm_run_metrics(job)}
 
 
 def ibm_usage() -> dict:
@@ -326,24 +326,50 @@ def ibm_analyze(counts: dict[str, int], N: int, a: int, t: int) -> dict:
             "top": [[b, int(b, 2), c] for b, c in top]}
 
 
-def ibm_submit(N: int, shots: int = 1000) -> dict:
-    """Build, compile and submit one Shor circuit to the least busy IBM chip. Returns at once with the job id."""
-    from qiskit_ibm_runtime import SamplerV2
-
+def _ibm_compile(N: int):
     if N < 4 or N % 2 == 0 or is_prime(N) or perfect_power(N):
         raise ValueError(f"{N} is even, prime or a perfect power: no quantum step needed.")
-    a, r = good_base(N)
     n = N.bit_length()
-    backend = _ibm_service().least_busy(operational=True, simulator=False)
-    print(f"Chip: {backend.name}. Building the circuit for N={N}, a={a}...")
+    backend = _ibm_service().least_busy(operational=True, simulator=False, min_num_qubits=3 * n)
+    a, r = good_base(N)
     flat = shor_circuit(N, a).decompose(["c*", "qft_dg"]).decompose(["qft_dg", "QFTGate*", "IQFT*"])
-    tqc = transpile(flat, backend=backend, optimization_level=3)
-    two_q = sum(v for k, v in tqc.count_ops().items() if k in ("cz", "ecr", "cx"))
-    print(f"Compiled: {3 * n} qubits, {two_q} two-qubit gates, depth {tqc.depth()}. Submitting...")
+    tqc = transpile(flat, backend=backend, optimization_level=3, seed_transpiler=42)
+    details = {
+        "N": N, "a": a, "t": 2 * n, "r_expected": r, "backend": backend.name,
+        "qubits": 3 * n, "depth": tqc.depth(),
+        "two_qubit_gates": sum(len(entry.qubits) == 2 and entry.operation.name != "barrier"
+                              for entry in tqc.data),
+    }
+    return backend, tqc, details
+
+
+def ibm_preview(N: int) -> dict:
+    """Compile for a real target without submitting a hardware job."""
+    return _ibm_compile(N)[2]
+
+
+def ibm_submit(N: int, shots: int = 1000) -> dict:
+    from qiskit_ibm_runtime import SamplerV2
+
+    backend, tqc, details = _ibm_compile(N)
     job = SamplerV2(mode=backend).run([tqc], shots=shots)
-    print(f"Submitted. IBM job id: {job.job_id()}")
-    return {"job_id": job.job_id(), "N": N, "a": a, "t": 2 * n, "r_expected": r, "backend": backend.name,
-            "qubits": 3 * n, "two_qubit_gates": two_q, "depth": tqc.depth(), "shots": shots}
+    return {**details, "job_id": job.job_id(), "shots": shots}
+
+
+def _ibm_run_metrics(job) -> dict:
+    """Select timing and usage fields suitable for display."""
+    try:
+        metrics = job.metrics()
+    except Exception:
+        return {}
+    timestamps = metrics.get("timestamps") or {}
+    usage = metrics.get("usage") or {}
+    return {
+        "timestamps": {key: str(timestamps[key]) for key in ("created", "running", "finished")
+                       if timestamps.get(key) is not None},
+        "usage": {key: usage[key] for key in ("quantum_seconds", "resource_units")
+                  if type(usage.get(key)) in (int, float)},
+    }
 
 
 def ibm_job_info(job_id: str, N: int) -> dict:
@@ -364,11 +390,9 @@ def ibm_check(job_id: str, N: int, a: int, t: int) -> dict:
     status = str(job.status())
     out = {"status": status}
     if status == "DONE":
-        out.update(ibm_analyze(job.result()[0].data.c.get_counts(), N, a, t))
-        try:
-            out["quantum_seconds"] = job.usage()
-        except Exception:
-            out["quantum_seconds"] = None
+        counts = job.result()[0].data.c.get_counts()
+        out.update(ibm_analyze(counts, N, a, t), shots=int(sum(counts.values())))
+        out.update(_ibm_run_metrics(job))
     elif status in ("ERROR", "CANCELLED"):
         out["error"] = str(getattr(job, "error_message", lambda: "")() or status)
     return out

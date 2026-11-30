@@ -47,6 +47,8 @@ def _showcase():
             else:
                 return 200, SHOWCASE_DATA
         return 503, {"error": "The hardware result is temporarily unavailable."}
+IBM_PREVIEW_MAX = 143
+IBM_PREVIEW_LOCK = threading.Lock()
 SIM_LOCK = threading.Lock()  # one local simulation at a time (they are CPU heavy)
 MAX_N = {"local": 4095, "cpu": 4095, "gpu": 4095, "ibm-fake": 21, "ibm": 63, "quantum": 35}
 
@@ -88,7 +90,10 @@ def _start(target, params):
             with contextlib.redirect_stdout(_Tee(job)):
                 job.update(status="done", **target(params))
         except Exception as e:
-            if params.get("_managed_ibm"):
+            if target is _ibm_preview:
+                message = str(e) if isinstance(e, PreviewBusyError) else "IBM compile preview failed. Check your IBM access and try again."
+                job.update(status="error", error=message)
+            elif params.get("_managed_ibm"):
                 job.update(status="error", error="IBM hardware request failed.")
             else:
                 job["log"] += "\n" + "".join(traceback.format_exception_only(type(e), e))
@@ -114,6 +119,19 @@ def _factor(params):
         return {"factors": [str(x) for x in f]}
     finally:
         SIM_LOCK.release()
+
+
+class PreviewBusyError(RuntimeError):
+    pass
+
+
+def _ibm_preview(params):
+    if not IBM_PREVIEW_LOCK.acquire(blocking=False):
+        raise PreviewBusyError("Another compile preview is running. Try again shortly.")
+    try:
+        return {"preview": shor.ibm_preview(params["N"])}
+    finally:
+        IBM_PREVIEW_LOCK.release()
 
 
 def _ibm_submit(params):
@@ -185,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "Bad request."})
         p.pop("_managed_ibm", None)
         operator = p.pop("ibm_operator", None)
-        is_ibm = (self.path in ("/api/ibm-check", "/api/ibm-lookup", "/api/ibm-usage")
+        is_ibm = (self.path in ("/api/ibm-check", "/api/ibm-lookup", "/api/ibm-usage", "/api/ibm-preview")
                   or self.path in ("/api/run", "/api/batch") and p.get("device") == "ibm")
         if is_ibm and operator:
             if not (IBM_TOKEN and IBM_OPERATOR and isinstance(operator, str)
@@ -194,6 +212,16 @@ class Handler(BaseHTTPRequestHandler):
             p["ibm_token"] = IBM_TOKEN
             p["_managed_ibm"] = True
         try:
+            if self.path == "/api/ibm-preview":
+                N = int(p.get("N") or 0)
+                if not 4 <= N <= IBM_PREVIEW_MAX:
+                    return self._send(400, {"error": f"Enter N from 4 to {IBM_PREVIEW_MAX}."})
+                if not p.get("ibm_token") and (PUBLIC or not IBM_TOKEN):
+                    return self._send(400, {"error": "IBM access is required to select a hardware target."})
+                if N % 2 == 0 or shor.is_prime(N) or shor.perfect_power(N):
+                    return self._send(400, {"error": "Use an odd composite that is not a perfect power."})
+                p["N"] = N
+                return self._send(200, {"id": _start(_ibm_preview, p)})
             if self.path == "/api/run":
                 d = p.get("device")
                 assert d in MAX_N, "Pick a device."
@@ -326,6 +354,10 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
  <div class="row"><div class="field"><label for="shots">Shots</label><input id="shots" value="1000" inputmode="numeric"></div><div class="field" id="af"><label for="a">Base a</label><input id="a" placeholder="auto" inputmode="numeric"></div></div>
  <div class="warn" id="hw"><b>Real quantum hardware</b><span>Sends one job. It uses a small part of your free IBM time (resource units) and can wait in IBM's queue for minutes or hours. You can close this page and come back: the job is remembered on this device.</span>
   <label class="chk"><input type="checkbox" id="confirm"> Use my hardware time for this run</label></div>
+ <div id="previewControls">
+  <button class="btn ghost" id="previewGo" type="button">Preview IBM compilation</button>
+  <p class="hint">Preview odd composites up to 143 without using QPU time. Live IBM runs support up to 63.</p>
+ </div>
  <button class="btn" id="go">Factor on IBM quantum hardware</button>
  <button class="btn ghost" id="use" type="button">Check my IBM time left</button>
  <details id="lk"><summary class="hint" style="cursor:pointer">Sent a job from another device? Check it by job id</summary>
@@ -339,6 +371,7 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
  <p class="lede">View measurements from a completed hardware run.</p>
  <button type="button" class="btn ghost" id="showcaseLoad">Load hardware results</button>
  <p id="showcaseStatus" role="status"></p>
+ <div class="facts" id="showcaseFacts"></div>
  <div class="field" id="showcasePicker" hidden><label for="showcaseItem">Circuit item</label><select id="showcaseItem"></select></div>
  <div class="chart-labels" id="showcaseLabels" hidden aria-hidden="true"><span>Measurement outcome</span><span>Shots</span></div><div class="bars" id="showcaseBars"></div>
 </section>
@@ -369,7 +402,7 @@ const post=(u,b)=>{
 const key=()=>$('ibm_token').value.trim();
 function sync(){const d=$('device').value,hw=d==='ibm'||d==='quantum';$('hw').hidden=!hw;
  $('ibmk').hidden=!((d==='ibm'||$('bDev').value==='ibm')&&!cfg.ibm_key);$('bqk').hidden=!(['cpu','gpu','quantum'].includes(d)&&!cfg.bluequbit_key);
- $('af').hidden=d==='ibm';$('go').textContent=d==='ibm'?'Factor on IBM quantum hardware':hw?'Factor on quantum hardware':'Factor N';$('bConfF').hidden=$('bDev').value!=='ibm'}
+ $('previewControls').hidden=d!=='ibm';$('af').hidden=d==='ibm';$('go').textContent=d==='ibm'?'Factor on IBM quantum hardware':hw?'Factor on quantum hardware':'Factor N';$('bConfF').hidden=$('bDev').value!=='ibm'}
 $('device').onchange=sync;$('bDev').onchange=sync;
 document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{$('N').value=b.dataset.n});
 fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;$('showcase').hidden=!c.ibm_showcase;$('operator').hidden=!c.ibm_operator;sync()}).catch(sync);
@@ -410,6 +443,7 @@ $('showcaseLoad').onclick=async()=>{
   picker.replaceChildren(...showcaseItems.map((_,index)=>new Option('Item '+(index+1),index)));
   $('showcasePicker').hidden=false;$('showcaseLabels').hidden=false;
   status.textContent=data.backend+' · Completed · '+showcaseItems.length+' circuit items';
+  renderFacts('showcaseFacts',ibmMetrics(data));
   showHardwareItem();
   button.hidden=true;
  }catch{
@@ -420,13 +454,30 @@ const STEPS=['Submitted','In IBM queue','Running on chip','Result'];
 function steps(i){const s=$('steps');s.textContent='';STEPS.forEach((t,k)=>{const e=document.createElement('span');e.className='step'+(k<i?' done':k===i?' on':'');e.textContent=t;s.append(e)})}
 function say(t,cls){const r=$('res');r.textContent='';const s=document.createElement('span');s.className=cls||'e';s.textContent=t;r.append(s)}
 function showFactors(N,f){const r=$('res');r.textContent='';const n=document.createElement('span');n.textContent=N+' =';r.append(n);f.forEach((x,i)=>{if(i){const t=document.createElement('span');t.className='e';t.textContent='×';r.append(t)}const s=document.createElement('span');s.className='f';s.textContent=x;r.append(s)})}
-function facts(list){const b=$('facts');b.textContent='';list.forEach(([v,l])=>{const d=document.createElement('div');d.className='fact';const x=document.createElement('b');x.textContent=v;const y=document.createElement('span');y.textContent=l;d.append(x,y);b.append(d)})}
+function facts(list){renderFacts('facts',list)}
+function renderFacts(id,list){const b=$(id);b.textContent='';list.forEach(([v,l])=>{const d=document.createElement('div');d.className='fact';const x=document.createElement('b');x.textContent=v;const y=document.createElement('span');y.textContent=l;d.append(x,y);b.append(d)})}
 function bars(top,N,a,t){if(!top||!top.length){$('chart').hidden=true;return}
  const Q=2**t;let r=1,x=a%N;while(x!==1){x=x*a%N;r++}const peaks=new Set();for(let k=0;k<r;k++){const c=k*Q/r;peaks.add(Math.floor(c)%Q);peaks.add(Math.ceil(c)%Q)}
  const max=top[0][2],box=$('bars');box.textContent='';
  top.forEach(([bits,y,c])=>{const row=document.createElement('div');row.className='bar'+(peaks.has(y)?' ok':'');const l=document.createElement('span');l.textContent=bits.slice(-10)+' ('+y+')';
   const tr=document.createElement('span');tr.className='t';const i=document.createElement('i');i.style.width=(100*c/max)+'%';tr.append(i);const v=document.createElement('span');v.className='v';v.textContent=c;row.append(l,tr,v);box.append(row)});$('chart').hidden=false}
-function busy(b){$('go').disabled=b;$('lessonGo').disabled=b}
+function circuitFacts(job){
+ return [[job.backend,'IBM backend'],[job.qubits,'Logical qubits'],[job.depth,'Compiled depth'],
+  [job.two_qubit_gates,'Two-qubit gates'],[job.a,'Base'],[job.shots,'Shots'],[job.job_id,'IBM workload ID']]
+  .filter(([value])=>value!=null&&value!=='—');
+}
+function ibmMetrics(job){
+ const labels={created:'Created',running:'Started',finished:'Finished'};
+ const times=Object.entries(job.timestamps||{}).map(([key,value])=>{
+  const date=new Date(value);
+  return [Number.isNaN(date.valueOf())?value:date.toLocaleString(),labels[key]];
+ });
+ const {quantum_seconds:seconds,resource_units:units}=job.usage||{};
+ if(seconds!=null)times.push([seconds+' s','QPU time']);
+ if(units!=null)times.push([units+' RUs','Resource usage']);
+ return times;
+}
+function busy(b){$('go').disabled=b;$('lessonGo').disabled=b;$('previewGo').disabled=b}
 async function pollLocal(id,onDone){let r,s;
  try{r=await fetch('/api/job/'+id);s=await r.json()}catch{busy(false);say('Could not retrieve the run result. Try again.','x');return}
  if(!r.ok){busy(false);say(s.error,'x');return}
@@ -440,10 +491,28 @@ async function checkIBM(job){clearTimeout(checkTimer);if(!hasIbmAccess()){busy(f
  $('status').textContent='IBM job '+job.job_id+' on '+job.backend+': '+st+' · checked '+new Date().toLocaleTimeString();
  if(st==='DONE'){busy(false);store.set(null);delete $('go').dataset.check;sync();
   if(j.factors)showFactors(job.N,j.factors.map(String));else say('No factors this time: noise hid the period. Try again or use a smaller N.','x');
-  facts([[j.r_found??'none','Period found (expected '+job.r_expected+')'],[(100*j.peak_share).toFixed(1)+'%','Shots on correct peaks (perfect: ~100%)'],[(100*j.noise_share).toFixed(1)+'%','Random noise would give'],[job.two_qubit_gates??'—','Two-qubit gates on '+job.backend],[j.quantum_seconds!=null?j.quantum_seconds+' s':'—','IBM time used']]);
+  facts([[j.r_found??'none','Period found (expected '+job.r_expected+')'],[(100*j.peak_share).toFixed(1)+'%','Shots on correct peaks (perfect: ~100%)'],[(100*j.noise_share).toFixed(1)+'%','Random noise would give'],...circuitFacts({...job,shots:j.shots??job.shots}),...ibmMetrics(j)]);
   bars(j.top,job.N,job.a,job.t);return}
  if(st==='ERROR'||st==='CANCELLED'){busy(false);store.set(null);say('IBM reported '+st+(j.error?': '+j.error:''),'x');return}
  checkTimer=setTimeout(()=>checkIBM(job),window.__fast?500:20000)}
+$('previewGo').onclick=async()=>{
+ if($('previewGo').disabled)return;
+ if(!hasIbmAccess()){$('status').textContent='Enter IBM credentials to preview compilation.';return}
+ busy(true);facts([]);$('steps').textContent='';$('log').textContent='';$('chart').hidden=true;
+ $('lessonNote').hidden=true;say('Compiling on the server…');$('status').textContent='';
+ try{
+  const {ok,j}=await post('/api/ibm-preview',{N:$('N').value.trim(),ibm_token:key()});
+  if(!ok){busy(false);say(j.error,'x');return}
+  pollLocal(j.id,result=>{
+   busy(false);$('status').textContent='';
+   if(result.status!=='done'){say(result.error,'x');return}
+   const d=result.preview;
+   say('IBM compile preview · N = '+d.N);
+   facts([...circuitFacts(d),[d.r_expected,'Expected period']]);
+   $('status').textContent='Preview complete. No hardware job was submitted.';
+  });
+ }catch{busy(false);say('Could not start the compile preview. Try again.','x')}
+};
 $('lessonGo').onclick=()=>run(true);
 $('f').onsubmit=ev=>{ev.preventDefault();return run(false)};
 async function run(lesson){
@@ -458,7 +527,7 @@ async function run(lesson){
  const {ok,j}=response;if(!ok){busy(false);say(j.error,'x');return}
  if(d==='ibm'){steps(0);$('status').textContent='Compiling the circuit for the IBM chip…';
   pollLocal(j.id,s=>{if(s.status!=='done'){busy(false);say('Could not submit: '+s.error,'x');return}const job=s.ibm;store.set(job);say('Sent to IBM. Waiting for the chip…');
-   facts([[job.backend,'IBM chip'],[job.qubits,'Qubits'],[job.two_qubit_gates,'Two-qubit gates'],[job.job_id,'IBM job id']]);checkIBM(job)});return}
+   facts(circuitFacts(job));checkIBM(job)});return}
  pollLocal(j.id,s=>{busy(false);$('status').textContent='Finished in '+s.elapsed+' s';if(s.status==='done'){showFactors(body.N,s.factors);
   const period=s.log?.match(/period r = (\d+)/g)?.at(-1)?.split(' = ')[1];
   if(period)facts([[period,'Period found']]);
