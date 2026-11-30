@@ -4,7 +4,7 @@ Explore Shor's factoring algorithm in a browser. Use the built-in simulator for 
 
 ## Try the guided Factor 15 lab
 
-Open the [hosted lab](https://pp-u4oz.onrender.com/) or run it locally. On a version that includes the guided lesson, select **Run Factor 15 lesson**. The lesson runs 1,024 local simulator shots with base 2 and needs no account or API key. The same run is available from the main form by setting the number to 15, the device to **Simulator on this server**, the base to 2, and shots to 1,024.
+Open the [hosted lab](https://pp-u4oz.onrender.com/) or run it locally. On a version that includes the guided lesson, select **Run Factor 15**. The lesson runs 1,024 local simulator shots with base 2 and needs no account or API key. The same run is available from the main form by setting the number to 15, the device to **Simulator on this server**, the base to 2, and shots to 1,024.
 
 ### 15-minute worksheet
 
