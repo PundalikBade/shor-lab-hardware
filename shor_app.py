@@ -319,23 +319,37 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{font-si
 summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #showcaseLoad{justify-self:start}
 @media(max-width:460px){.hero-actions{align-items:flex-start;flex-direction:column}.hero .btn{width:100%}}
+.result-note{background:var(--code);border-radius:8px;padding:12px;max-width:none}
+.run-details .facts:not(:empty){margin-top:12px}
+.bar{grid-template-columns:minmax(120px,auto) minmax(0,1fr) 52px;align-items:center}
+.outcome{display:grid;min-width:0;line-height:1.35}
+.outcome small{color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+@media(max-width:400px){.bar{grid-template-columns:minmax(110px,auto) minmax(0,1fr) 38px}}
+.wrap{max-width:1160px}
+.workspace{display:grid;grid-template-columns:minmax(290px,360px) minmax(0,1fr);grid-template-areas:"settings results";gap:16px;align-items:start}
+.workspace>*{min-width:0}
+.experiment-settings{grid-area:settings;gap:0}
+.results{grid-area:results}
+@media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"results" "settings"}}
 </style></head><body><div class="wrap">
 <header class="hero">
  <h1>Shor Lab Hardware</h1>
  <p>Run a factoring experiment and see how quantum measurements reveal a repeating pattern.</p>
  <div class="hero-actions"><button class="btn" id="lessonGo" type="button">Run Factor 15</button><span>Simulator · No API key required</span></div>
 </header>
+<div class="workspace">
 <section class="panel results" aria-labelledby="result-title">
  <h2 id="result-title">Experiment result</h2>
  <div class="steps" id="steps"></div>
  <div class="res" id="res" aria-live="polite"><span class="e">Run Factor 15 to see its factors and measurements.</span></div>
  <div class="status" id="status" role="status"></div>
  <div class="facts" id="facts"></div>
- <div id="chart" hidden style="display:grid;gap:8px"><h3>Measurement histogram</h3><p class="hint" id="lessonNote" hidden>Expected outcomes are 0, 64, 128, and 192. The spacing is 64, so the expected period is 256 ÷ 64 = 4.</p><div class="chart-labels" aria-hidden="true"><span>Measurement outcome</span><span>Shots</span></div><div class="bars" id="bars"></div>
+ <p class="result-note" id="resultNote" hidden></p>
+ <div id="chart" hidden style="display:grid;gap:8px"><h3>Most frequent measurements</h3><p class="hint">Bar lengths are relative to the largest count shown.</p><p class="hint" id="lessonNote" hidden>Expected outcomes are 0, 64, 128, and 192. The spacing is 64, so the expected period is 256 ÷ 64 = 4.</p><div class="chart-labels" aria-hidden="true"><span>Measurement outcome</span><span>Shots</span></div><div class="bars" id="bars"></div>
   <div class="legend"><span><i style="background:var(--ok)"></i>expected peak</span><span><i style="background:var(--peak)"></i>outside expected peaks</span></div></div>
- <details class="run-details"><summary>View run details</summary><pre id="log"></pre></details>
+ <section class="run-details" id="runDetails" hidden aria-labelledby="run-details-title"><h3 id="run-details-title">Hardware and run details</h3><div class="facts" id="technicalFacts"></div><pre id="log" hidden></pre></section>
 </section>
-<details class="panel disclosure" id="settings"><summary>Experiment settings</summary>
+<section class="panel experiment-settings" id="settings" aria-labelledby="settings-title"><h2 id="settings-title">Experiment settings</h2>
 <form class="settings-fields" id="f" autocomplete="off">
  <div class="field"><label for="N">Number to factor</label><input id="N" value="15" inputmode="numeric">
   <div class="presets"><button type="button" class="chip" data-n="15">15</button><button type="button" class="chip" data-n="21">21</button><button type="button" class="chip" data-n="33">33</button><button type="button" class="chip" data-n="35">35</button><button type="button" class="chip" data-n="143">143</button></div></div>
@@ -347,9 +361,9 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   <option value="gpu">BlueQubit GPU simulator (needs credit)</option>
   <option value="quantum">BlueQubit quantum hardware (needs credit)</option></select></div>
  <div class="field" id="ibmk"><label for="ibm_token">IBM Quantum API key</label><input id="ibm_token" type="password" placeholder="Paste your IBM API key"></div>
- <details id="operator" hidden><summary>IBM operator access</summary>
+ <div id="operator" hidden>
   <div class="field"><label for="operatorPassword">Site operator password</label><input id="operatorPassword" type="password" autocomplete="off"></div>
- </details>
+ </div>
  <div class="field" id="bqk" hidden><label for="bq_token">BlueQubit API token</label><input id="bq_token" type="password" placeholder="Paste your BlueQubit token"></div>
  <div class="row"><div class="field"><label for="shots">Shots</label><input id="shots" value="1000" inputmode="numeric"></div><div class="field" id="af"><label for="a">Base a</label><input id="a" placeholder="auto" inputmode="numeric"></div></div>
  <div class="warn" id="hw"><b>Real quantum hardware</b><span>Sends one job. It uses a small part of your free IBM time (resource units) and can wait in IBM's queue for minutes or hours. You can close this page and come back: the job is remembered on this device.</span>
@@ -365,7 +379,8 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   <button class="btn ghost" id="lkGo" type="button" style="margin-top:8px;width:100%">Check this job</button></details>
  <p class="hint">Your key is sent only with each request, to IBM or BlueQubit. It is never saved on the server or in this page.</p>
 </form>
-</details>
+</section>
+</div>
 <section class="panel" id="showcase" hidden aria-labelledby="showcase-title">
  <h2 id="showcase-title">IBM hardware results</h2>
  <p class="lede">View measurements from a completed hardware run.</p>
@@ -414,21 +429,7 @@ function showHardwareItem(){
  const caption=document.createElement('p');
  caption.textContent=item.samples+' measurements · top '+item.top.length+' outcomes';
  chart.append(caption);
- for(const [bits,decimal,count] of item.top){
-  const row=document.createElement('div');
-  row.className='bar';
-  const label=document.createElement('span');
-  label.textContent=decimal+' ('+bits+')';
-  const track=document.createElement('span');
-  track.className='t';
-  const bar=document.createElement('i');
-  bar.style.width=(100*count/item.top[0][2])+'%';
-  track.append(bar);
-  const value=document.createElement('span');
-  value.textContent=count;
-  row.append(label,track,value);
-  chart.append(row);
- }
+ appendMeasurementRows(chart,item.top);
 }
 $('showcaseItem').onchange=showHardwareItem;
 $('showcaseLoad').onclick=async()=>{
@@ -458,9 +459,58 @@ function facts(list){renderFacts('facts',list)}
 function renderFacts(id,list){const b=$(id);b.textContent='';list.forEach(([v,l])=>{const d=document.createElement('div');d.className='fact';const x=document.createElement('b');x.textContent=v;const y=document.createElement('span');y.textContent=l;d.append(x,y);b.append(d)})}
 function bars(top,N,a,t){if(!top||!top.length){$('chart').hidden=true;return}
  const Q=2**t;let r=1,x=a%N;while(x!==1){x=x*a%N;r++}const peaks=new Set();for(let k=0;k<r;k++){const c=k*Q/r;peaks.add(Math.floor(c)%Q);peaks.add(Math.ceil(c)%Q)}
- const max=top[0][2],box=$('bars');box.textContent='';
- top.forEach(([bits,y,c])=>{const row=document.createElement('div');row.className='bar'+(peaks.has(y)?' ok':'');const l=document.createElement('span');l.textContent=bits.slice(-10)+' ('+y+')';
-  const tr=document.createElement('span');tr.className='t';const i=document.createElement('i');i.style.width=(100*c/max)+'%';tr.append(i);const v=document.createElement('span');v.className='v';v.textContent=c;row.append(l,tr,v);box.append(row)});$('chart').hidden=false}
+ const box=$('bars');
+ box.replaceChildren();
+ appendMeasurementRows(box,top,peaks);
+ $('chart').hidden=false;
+}
+function appendMeasurementRows(box,top,peaks){
+ const max=Math.max(...top.map(([, ,count])=>count));
+ for(const [bits,decimal,count] of top){
+  const row=document.createElement('div');
+  row.className='bar'+(peaks?.has(decimal)?' ok':'');
+  const label=document.createElement('span');
+  label.className='outcome';
+  const number=document.createElement('strong');
+  number.textContent=decimal.toLocaleString();
+  const binary=document.createElement('small');
+  binary.textContent=bits;
+  if(peaks?.has(decimal))binary.textContent+=' · expected';
+  label.append(number,binary);
+  const track=document.createElement('span');
+  track.className='t';
+  track.setAttribute('aria-hidden','true');
+  const bar=document.createElement('i');
+  bar.style.width=(max>0?100*count/max:0)+'%';
+  track.append(bar);
+  const value=document.createElement('span');
+  value.className='v';
+  value.textContent=count.toLocaleString();
+  row.append(label,track,value);
+  box.append(row);
+ }
+}
+function resultNote(message){
+ $('resultNote').textContent=message;
+ $('resultNote').hidden=!message;
+}
+function refreshRunDetails(){
+ $('runDetails').hidden=$('log').hidden&&!$('technicalFacts').children.length;
+}
+function technicalFacts(list){
+ renderFacts('technicalFacts',list);
+ refreshRunDetails();
+}
+function setRunLog(message){
+ $('log').textContent=message;
+ $('log').hidden=!message;
+ refreshRunDetails();
+}
+function resetRunDetails(){
+ setRunLog('');
+ technicalFacts([]);
+ resultNote('');
+}
 function circuitFacts(job){
  return [[job.backend,'IBM backend'],[job.qubits,'Logical qubits'],[job.depth,'Compiled depth'],
   [job.two_qubit_gates,'Two-qubit gates'],[job.a,'Base'],[job.shots,'Shots'],[job.job_id,'IBM workload ID']]
@@ -481,7 +531,7 @@ function busy(b){$('go').disabled=b;$('lessonGo').disabled=b;$('previewGo').disa
 async function pollLocal(id,onDone){let r,s;
  try{r=await fetch('/api/job/'+id);s=await r.json()}catch{busy(false);say('Could not retrieve the run result. Try again.','x');return}
  if(!r.ok){busy(false);say(s.error,'x');return}
- $('log').textContent=s.log||'';$('log').scrollTop=1e9;
+ setRunLog(s.log||'');$('log').scrollTop=1e9;
  if(s.status==='running'){$('status').textContent='Working… '+s.elapsed+' s';return setTimeout(()=>pollLocal(id,onDone),1500)}onDone(s)}
 let checkTimer=null;
 async function checkIBM(job){clearTimeout(checkTimer);if(!hasIbmAccess()){busy(false);steps(1);$('status').textContent='IBM job '+job.job_id+' is saved. Provide IBM credentials, then press the button to check it.';$('go').textContent='Check my IBM job';$('go').dataset.check='1';return}
@@ -490,15 +540,21 @@ async function checkIBM(job){clearTimeout(checkTimer);if(!hasIbmAccess()){busy(f
  const st=j.status;steps(st==='QUEUED'||st==='INITIALIZING'?1:st==='RUNNING'?2:st==='DONE'?4:1);
  $('status').textContent='IBM job '+job.job_id+' on '+job.backend+': '+st+' · checked '+new Date().toLocaleTimeString();
  if(st==='DONE'){busy(false);store.set(null);delete $('go').dataset.check;sync();
-  if(j.factors)showFactors(job.N,j.factors.map(String));else say('No factors this time: noise hid the period. Try again or use a smaller N.','x');
-  facts([[j.r_found??'none','Period found (expected '+job.r_expected+')'],[(100*j.peak_share).toFixed(1)+'%','Shots on correct peaks (perfect: ~100%)'],[(100*j.noise_share).toFixed(1)+'%','Random noise would give'],...circuitFacts({...job,shots:j.shots??job.shots}),...ibmMetrics(j)]);
+  if(j.factors)showFactors(job.N,j.factors.map(String));else say('No factors recovered from this run.','x');
+  const found=j.r_found!=null, shots=j.shots??job.shots;
+  const peakPercent=(100*j.peak_share).toFixed(1)+'%';
+  const uniformPercent=(100*j.noise_share).toFixed(2)+'%';
+  facts([[j.r_found??'Unresolved','Period found · expected '+job.r_expected],[peakPercent,'Shots at expected peaks'],[uniformPercent,'Uniform random baseline']]);
+  const observed=shots!=null?Math.round(shots*j.peak_share).toLocaleString()+' of '+shots.toLocaleString()+' shots':peakPercent+' of shots';
+  resultNote(observed+' landed at the expected peaks. Those outcomes would occur about '+uniformPercent+' of the time if all outcomes were equally likely.'+(found?' The measurements yielded period '+j.r_found+'.':''));
+  technicalFacts([...circuitFacts({...job,shots}),...ibmMetrics(j)]);
   bars(j.top,job.N,job.a,job.t);return}
  if(st==='ERROR'||st==='CANCELLED'){busy(false);store.set(null);say('IBM reported '+st+(j.error?': '+j.error:''),'x');return}
  checkTimer=setTimeout(()=>checkIBM(job),window.__fast?500:20000)}
 $('previewGo').onclick=async()=>{
  if($('previewGo').disabled)return;
  if(!hasIbmAccess()){$('status').textContent='Enter IBM credentials to preview compilation.';return}
- busy(true);facts([]);$('steps').textContent='';$('log').textContent='';$('chart').hidden=true;
+ busy(true);facts([]);$('steps').textContent='';resetRunDetails();$('chart').hidden=true;
  $('lessonNote').hidden=true;say('Compiling on the server…');$('status').textContent='';
  try{
   const {ok,j}=await post('/api/ibm-preview',{N:$('N').value.trim(),ibm_token:key()});
@@ -521,13 +577,13 @@ async function run(lesson){
  const d=lesson?'local':$('device').value;
  const body=lesson?{N:15,a:2,shots:1024,device:d}:{N:$('N').value.trim(),a:$('a').value.trim(),shots:$('shots').value,device:d,confirm:$('confirm').checked,ibm_token:key(),bq_token:$('bq_token').value.trim()};
  if(d==='ibm'&&!hasIbmAccess()){$('status').textContent='Enter an IBM API key or the site operator password first.';return}
- busy(true);$('log').textContent='';$('facts').textContent='';$('chart').hidden=true;$('lessonNote').hidden=true;$('steps').textContent='';$('status').textContent='';say('Working on '+body.N+'…');
+ busy(true);resetRunDetails();$('facts').textContent='';$('chart').hidden=true;$('lessonNote').hidden=true;$('steps').textContent='';$('status').textContent='';say('Working on '+body.N+'…');
  let response;
  try{response=await post('/api/run',body)}catch{busy(false);say('Could not reach the simulator or hardware service. Try again.','x');return}
  const {ok,j}=response;if(!ok){busy(false);say(j.error,'x');return}
  if(d==='ibm'){steps(0);$('status').textContent='Compiling the circuit for the IBM chip…';
   pollLocal(j.id,s=>{if(s.status!=='done'){busy(false);say('Could not submit: '+s.error,'x');return}const job=s.ibm;store.set(job);say('Sent to IBM. Waiting for the chip…');
-   facts(circuitFacts(job));checkIBM(job)});return}
+   technicalFacts(circuitFacts(job));checkIBM(job)});return}
  pollLocal(j.id,s=>{busy(false);$('status').textContent='Finished in '+s.elapsed+' s';if(s.status==='done'){showFactors(body.N,s.factors);
   const period=s.log?.match(/period r = (\d+)/g)?.at(-1)?.split(' = ')[1];
   if(period)facts([[period,'Period found']]);
@@ -536,7 +592,7 @@ async function run(lesson){
 $('lkGo').onclick=async()=>{if(!hasIbmAccess()){$('status').textContent='Enter an IBM API key or the site operator password first.';return}
  $('status').textContent='Looking up the job…';const {ok,j}=await post('/api/ibm-lookup',{job_id:$('lkId').value.trim(),N:$('lkN').value.trim(),ibm_token:key()});
  if(!ok){$('status').textContent='Could not find the job: '+j.error;return}
- store.set(j);$('N').value=j.N;delete $('go').dataset.check;busy(true);$('log').textContent='';$('chart').hidden=true;$('lessonNote').hidden=true;say('Checking IBM job for N = '+j.N+'…');facts([[j.backend,'IBM chip'],[j.job_id,'IBM job id']]);steps(1);checkIBM(j)};
+ store.set(j);$('N').value=j.N;delete $('go').dataset.check;busy(true);resetRunDetails();$('chart').hidden=true;$('lessonNote').hidden=true;say('Checking IBM job for N = '+j.N+'…');technicalFacts(circuitFacts(j));steps(1);checkIBM(j)};
 $('use').onclick=async()=>{$('status').textContent='Checking…';const {ok,j}=await post('/api/ibm-usage',{ibm_token:key()});
  if(!ok){$('status').textContent='Could not read your IBM usage: '+j.error;return}
  const fmt=v=>Math.round(v*100)/100;const ruLim=j.usage_limit_ru??j.usage_allocation_ru;
@@ -555,7 +611,7 @@ $('bGo').onclick=async()=>{$('bGo').disabled=true;const body={ibm_token:key(),Ns
   s.batch.rows.forEach(x=>{const tr=document.createElement('tr');const strong=x.peak_share>5*x.noise_share;
    [x.N,x.a,x.qubits,x.two_qubit_gates,(x.r_found??'none')+' (exp. '+x.r_expected+')',(100*x.peak_share).toFixed(1)+'%',(100*x.noise_share).toFixed(1)+'%',x.factors?x.factors.join(' × '):'not found']
    .forEach((v,i)=>{const td=document.createElement('td');td.textContent=v;if(i===5)td.className=strong?'good':'badc';if(i===7)td.className=x.factors?'good':'badc';tr.append(td)});tb.append(tr)});$('bTable').hidden=false};poll()};
-const saved=store.get();if(saved){$('N').value=saved.N;say('You have an IBM job waiting for N = '+saved.N+'.');facts([[saved.backend,'IBM chip'],[saved.job_id,'IBM job id']]);steps(1);busy(true);setTimeout(()=>checkIBM(saved),300)}
+const saved=store.get();if(saved){$('N').value=saved.N;say('You have an IBM job waiting for N = '+saved.N+'.');technicalFacts(circuitFacts(saved));steps(1);busy(true);setTimeout(()=>checkIBM(saved),300)}
 </script></body></html>"""
 
 if __name__ == "__main__":
