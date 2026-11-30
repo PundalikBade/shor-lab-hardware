@@ -1,37 +1,14 @@
 # Shor Lab Hardware
 
-[Open the web lab](https://pp-u4oz.onrender.com/) to run small Shor factoring experiments, explore the measurement results, and compare a simulator with real quantum hardware.
+This website shows how a quantum algorithm can find factors of a number. You can try it in your browser and see the answer and a chart of the measurements.
 
-## What you can do on the website
+## Try it in three steps
 
-| Activity | What to do | IBM hardware time |
-| --- | --- | --- |
-| Factor 15 in the simulator | Click **Run Factor 15**. Find the factors, recovered period, and measurement peaks. No account or API key is required. | None |
-| Compare ideal and noisy measurements | In **Experiment settings**, use **Simulator on this server** and then **IBM chip noise model** with the same number, base, and shots. Try 15 with base 2 and compare the histograms. | None |
-| Explore a completed hardware run | Under **IBM hardware results**, click **Load hardware results** and choose a circuit item. See the backend and most frequent outcomes when a showcase is configured. | None |
-| Preview a circuit for an IBM chip | Choose **IBM quantum hardware**, enter an odd composite up to 143, and click **Preview IBM compilation**. Use your IBM key or the site operator password. Check the compiled depth and two-qubit gate count. | None |
-| Run on an IBM chip | Choose **IBM quantum hardware** for a supported input from 4 to 63, supply credentials, and confirm the run. Follow the workload status and inspect the measurements when it finishes. | Uses IBM quota |
-| Compare several inputs | Open **Batch experiments on IBM**. Try 15 and 21 on the noise model first, or choose IBM hardware and confirm to submit a hardware batch. | IBM hardware only |
+1. Open the [website](https://pp-u4oz.onrender.com/).
+2. Click **Run Factor 15**. You don’t need an account or API key.
+3. Wait for **15 = 3 × 5**. The chart shows how often each measurement appeared. The bars marked **expected** show where the algorithm predicts the peaks.
 
-**Reading a result.** Start with the factors and recovered period. In the histogram, look for the outcomes marked **expected**. The percentage at those peaks tells you how often the circuit produced those outcomes. The uniform random baseline estimates how often they would occur if all outcomes were equally likely. Hardware and run details include the workload ID, shots, and timing or usage when available.
-
-## Try the guided Factor 15 lab
-
-Open the [hosted lab](https://pp-u4oz.onrender.com/) or run it locally. Select **Run Factor 15**. The lesson runs 1,024 local simulator shots with base 2 and needs no account or API key. The same run is available from the main form by setting the number to 15, the device to **Simulator on this server**, the base to 2, and shots to 1,024.
-
-### 15-minute worksheet
-
-1. Write down the first five values of 2ˣ mod 15, starting with x = 0. Predict the period from the first repeat.
-2. Run the lesson. Record the main histogram outcomes and the period shown in the result. With 8 counting bits, the peaks are expected at 0, 64, 128, and 192. How does their spacing give the period?
-3. Use the recovered period r to compute gcd(2^(r/2) − 1, 15) and gcd(2^(r/2) + 1, 15). Compare your factors with the app output.
-4. Repeat the run. Compare the peak positions and the shot counts. Which should stay fixed?
-
-<details>
-<summary>Answer key</summary>
-
-The sequence starts 1, 2, 4, 8, 1. The period is 4, which is also 256 divided by the peak spacing of 64. The two gcds are gcd(3, 15) = 3 and gcd(5, 15) = 5. Sampling can change the counts on each run while the expected peak positions stay fixed.
-
-</details>
+Want to see results from a real quantum computer? Scroll to **IBM hardware results** and click **Load hardware results**. To start a new IBM hardware run, you need IBM credentials or the site operator password.
 
 ## Run locally
 
